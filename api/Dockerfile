@@ -1,7 +1,7 @@
 # The contact/newsletter service. Same base and package manager as the site
 # build, minus the static-site stages — this one stays a Node process.
 
-FROM node:24-slim AS deps
+FROM node:24.22.1-slim AS deps
 
 WORKDIR /app
 
@@ -11,7 +11,7 @@ COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile --prod
 
 
-FROM node:24-slim
+FROM node:24.22.1-slim
 
 ENV NODE_ENV=production
 
