@@ -7,6 +7,13 @@ const { isDark } = useData();
 </script>
 
 <template>
+  <aside class="pqai-notice" aria-label="PQAI update">
+    <div class="shell">
+      <p>We’re getting SIWE ready for PQAI.</p>
+      <a href="/pqai">Read the roadmap <span aria-hidden="true">&rarr;</span></a>
+    </div>
+  </aside>
+
   <section class="band hero">
     <div class="shell hero-in">
       <div class="hero-copy">
@@ -47,6 +54,38 @@ const { isDark } = useData();
 </template>
 
 <style scoped>
+.pqai-notice {
+  border-bottom: 1px solid var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: var(--t-small);
+  line-height: 1.5;
+}
+
+.pqai-notice .shell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s1) var(--s4);
+  padding-block: var(--s3);
+}
+
+.pqai-notice p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.pqai-notice a {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.pqai-notice a:hover {
+  text-decoration-thickness: 2px;
+}
+
 .hero {
   display: flex;
   min-height: 586px;

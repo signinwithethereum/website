@@ -157,6 +157,16 @@ body:has(.home-page) .VPNavBar .container {
   color: var(--ink) !important;
 }
 
+/* Keep the flyout and heading links inside the page when mirrored. */
+[dir='rtl'] .VPFlyout > .menu {
+  inset-inline: auto 0;
+}
+
+[dir='rtl'] .vp-doc .header-anchor {
+  inset-inline: 0 auto;
+  margin-inline: -0.87em 0;
+}
+
 /* --------------------------------------------------------------- sidebar */
 
 .VPSidebar {
@@ -245,9 +255,15 @@ body:has(.home-page) .VPNavBar .container {
 }
 
 .vp-doc table {
-  display: table;
   width: 100%;
   font-size: 0.875rem;
+}
+
+/* On narrow screens keep VitePress’s horizontal scrolling inside the table. */
+@media (min-width: 480px) {
+  .vp-doc table {
+    display: table;
+  }
 }
 
 .vp-doc th {
@@ -440,6 +456,12 @@ body:has(.home-page) .VPNavBar .container {
 }
 
 /* ---------------------------------------------------------------- aside */
+
+/* Keep the 688px reading width on standalone pages and posts. Only docs
+ * with a sidebar reserve a second column for the desktop outline. */
+.VPDoc:not(.has-sidebar) > .container > .aside {
+  display: none;
+}
 
 .VPDocOutlineItem a,
 .VPDocAsideOutline .outline-title {

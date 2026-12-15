@@ -97,7 +97,7 @@ function agentIndex(pages: AgentPage[], host: string) {
   const used = new Set<string>()
   const groups: [string, string[]][] = [
     ['Start here', ['/docs/quickstart/', '/docs/quickstart/frontend', '/docs/quickstart/backend', '/docs/', '/docs/message']],
-    ['Security and sessions', ['/docs/security-considerations', '/docs/smart-accounts', '/docs/sessions']],
+    ['Security and sessions', ['/docs/security-considerations', '/docs/smart-accounts', '/docs/sessions', '/pqai']],
     ['Libraries', published.filter((page) => page.route.startsWith('/docs/libraries/')).map((page) => page.route)],
     ['Integrations', published.filter((page) => /^\/docs\/(integrations|oidc-provider)\//.test(page.route)).map((page) => page.route)]
   ]

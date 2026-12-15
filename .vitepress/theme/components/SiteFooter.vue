@@ -8,6 +8,7 @@ const COLUMNS = [
       { text: 'Introduction', href: '/docs/' },
       { text: 'Quickstart', href: '/docs/quickstart/' },
       { text: 'Libraries', href: '/docs/libraries/' },
+      { text: 'PQAI roadmap', href: '/pqai' },
       { text: 'Brand', href: '/brand' }
     ]
   },

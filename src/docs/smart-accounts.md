@@ -5,32 +5,27 @@ description: "How to verify SIWE signatures from contract accounts: EIP-1271, ER
 
 # Smart accounts
 
-An EOA signature carries its own signer. You hash the message per
-[EIP-191](https://eips.ethereum.org/EIPS/eip-191), run `ecrecover` over the
-65-byte signature, and get an address back. Nothing else is needed, and no
-network call is involved.
+For an externally owned account (EOA), a verifier can recover the signing
+address offline from a standard ECDSA signature and the
+[EIP-191](https://eips.ethereum.org/EIPS/eip-191) message digest. Recovery
+alone cannot tell you what code or signing policy the account has today.
 
-A contract account has no private key. There is no signer to recover, so
-`ecrecover` over its signature returns either nothing usable or an address that
-has no relationship to the account, and verification fails with an invalid
-signature error even though the signature is perfectly valid. Whether a
-signature is acceptable is a question only the account itself can answer, and
-asking it means making a call.
+For a contract account, ask the account whether it accepts the signature.
+The answer can change when an owner rotates a key or the wallet changes its
+verification rules.
 
-That call is what this page is about. There are three cases:
-
-| Case | The account | How you verify |
-| --- | --- | --- |
-| EOA | A key pair | `ecrecover`, offline |
-| Deployed contract account | Code at the address | [EIP-1271](https://eips.ethereum.org/EIPS/eip-1271) `isValidSignature`, one `eth_call` |
-| Counterfactual contract account | Not deployed yet | [ERC-6492](https://eips.ethereum.org/EIPS/eip-6492), one `eth_call` against a universal validator |
+| Case | What to check |
+| --- | --- |
+| Ordinary EOA | Recover the signer and compare the address |
+| Deployed contract | Call [EIP-1271](https://eips.ethereum.org/EIPS/eip-1271) `isValidSignature` on the account |
+| Wrapped signature | Simulate [ERC-6492](https://eips.ethereum.org/EIPS/eip-6492) validation, including for accounts already deployed |
+| Delegated EOA | Check which signing paths your app accepts [under EIP-7702](#eip-7702-delegated-eoas) |
 
 ::: warning
-All of this needs an Ethereum RPC endpoint, and it has to be on the chain named
-by the message's `Chain ID`. A contract account at `0xabc…` on mainnet is not
-the same account as `0xabc…` on Optimism. Every official library enforces that
-binding and refuses to fall back to the contract path when the RPC reports a
-different chain id.
+For chain checks, use a trusted RPC endpoint on the chain named by the
+message’s `Chain ID`. Check the expected chain on the server and verify the
+endpoint’s network. An address can have different code on different chains.
+If a required check fails, stop sign-in.
 :::
 
 ## EIP-1271: deployed accounts
@@ -50,16 +45,10 @@ valid if the return value is the magic value `0x1626ba7e`, which is
 `bytes4(keccak256("isValidSignature(bytes32,bytes)"))`. Anything else, including
 a revert, means no.
 
-What the account does inside that method is its own business. A Safe counts
-owner signatures against its threshold. A passkey wallet verifies a P-256
-signature. A session-key wallet checks whether the key is still in scope. None
-of that is your problem, which is the point of the standard.
-
-Ordering differs between implementations. Most try `ecrecover` first and only
-fall through to `isValidSignature` when recovery fails, which keeps ordinary EOA
-sign-ins off the network entirely; others check for a wrapped signature before
-attempting recovery. If the RPC round-trip is on a path you care about, check what
-your library actually does rather than assuming.
+The account defines the rules. A Safe can count owner signatures against its
+threshold. A passkey wallet can verify a P-256 signature. A successful call
+tells you the account accepts that signature at the checked block. It does
+not identify the signing algorithm or guarantee the answer will stay the same.
 
 ## ERC-6492: accounts that do not exist yet
 
@@ -78,20 +67,96 @@ abi.encode(factory, factoryCalldata, originalSignature) || magicSuffix
 
 The magic suffix is 32 bytes of `0x6492…6492`, which is how a verifier
 recognizes a wrapped signature without trying to decode it first. The verifier
-then runs the ERC-6492 universal validator bytecode through `eth_call` with no
-`to` address: inside that call frame the account is deployed from the factory,
-`isValidSignature` is called on it, and the result comes back. `eth_call`
-discards state, so nothing is deployed for real and nothing costs gas.
+can run a universal validator through `eth_call`. For an undeployed account,
+the validator simulates factory deployment and calls `isValidSignature` on
+the account. The node discards state changes. The user pays no transaction
+fee, though the simulation still consumes RPC resources.
 
-That single call also handles already-deployed accounts and plain EOAs, which is
-why some libraries use it as their only contract path.
+The wrapper can also carry a preparation call. If the wallet is already
+deployed, check the inner signature against its current code first. If that
+fails, the ERC-6492 procedure simulates preparation and retries. Keep these
+calls in simulation. Signing in should never broadcast a factory transaction.
 
-::: info
-ERC-6492 permits a verifier to submit the factory transaction for real after a
-successful check, to finalize deployment. None of the official SIWE libraries do
-that. Verification is read-only. If you need the account actually deployed,
-make the factory call yourself.
-:::
+## Which check runs first? {#versions-reviewed}
+
+[ERC-6492](https://eips.ethereum.org/EIPS/eip-6492#verifier-side) specifies
+wrapper detection first, then ERC-1271 for accounts with code, then recovery
+for accounts without code.
+
+On 15 December 2026 we reviewed the following versions. In all five, a
+matching ordinary ECDSA signature can succeed before the library asks the
+account to approve it. The table shows where the built-in checks run.
+
+| Library | Verification order |
+| --- | --- |
+| [TypeScript 4.2.1](https://github.com/signinwithethereum/siwe/blob/3829570877743037e08ce5b1663519d18ff67300/packages/siwe/lib/client.ts#L519-L596) | Recover first. On failure or mismatch, try the configured wallet adapter. |
+| [Python 5.1.0](https://github.com/signinwithethereum/siwe-py/blob/b303f3094ebc59bf86c44a03386ab021e05f32a4/siwe/siwe.py#L451-L517) | Recover first. With a provider, check the chain and route to 6492 or 1271 on failure or mismatch. |
+| [Rust 0.8.1](https://github.com/signinwithethereum/siwe-rs/blob/a081a5dc1974a8a0e105457f6a91f3be82c45932/src/lib.rs#L654-L716) | With Alloy and an RPC URL, check the chain ID first. Handle wrappers before recovery. Try 1271 if recovery fails. |
+| [Go 1.0.0](https://github.com/signinwithethereum/siwe-go/blob/be7c5f0460bdb12b46a735581d3c1c03ccd9f123/siwe.go#L428-L453) | Recover first. On failure or mismatch, call the optional contract verifier. |
+| [Ruby 0.3.0](https://github.com/signinwithethereum/siwe-rb/blob/07481a268a2487458c84e6594300497858ab5142/lib/siwe/message.rb#L171-L244) | Recover first. With an RPC client, check the chain and run the universal validator on failure or mismatch. |
+
+If you require approval by the account’s current code, check that your
+integration actually calls the account. The [PQAI roadmap](/pqai) explains
+why this matters when a wallet changes keys.
+
+## What happened when we changed keys? {#pqai-tests}
+
+On 15 December 2026 we ran 25 cases on a local Ethereum chain using the
+[Ethlabs account contracts](https://github.com/ethlabs-org/PQAI-Accounts/tree/d4d93bcfccb1dc2e85bbdd462ac960af2152e344).
+We tested the [versions above](#versions-reviewed) with RPC enabled. TypeScript
+ran twice, with ethers 6.16.0 and viem 2.47.5. We compared each result with
+a direct ERC-1271 call at the same block whenever the address had code.
+
+### A wallet changes its owner
+
+We deployed [SimpleSphincsAccount](https://github.com/ethlabs-org/PQAI-Accounts/blob/d4d93bcfccb1dc2e85bbdd462ac960af2152e344/src/SimpleSphincsAccount.sol)
+through its factory. Owner A signed an ERC-4337 operation to replace itself
+with B. Both owners signed fresh SIWE messages before and after the change.
+
+| Key | Before | After |
+| --- | --- | --- |
+| A | All accepted | All rejected |
+| B | All rejected | All accepted |
+
+The address stayed the same. All clients also rejected the original proof
+after rotation and a valid proof paired with a different message. The wallet
+used a 7,741-byte signature including its type byte. The SIWE message stayed
+at version 1.
+
+### An address delegates to wallet code
+
+In a separate experiment, we used [EIP-7702](#eip-7702-delegated-eoas) to
+run the same implementation at an existing address. All clients accepted
+the current leanSPHINCS owner and rejected the previous owner after rotation.
+They also accepted fresh signatures from the original ECDSA key, even though
+the contract rejected those signatures.
+
+EIP-7702 leaves that key able to change the delegation. This was a local
+comparison of verification rules. The Ethlabs factory deploys a separate
+account. A network that permanently disables the original key would require
+a separate test.
+
+### A wallet approves individual messages
+
+[SimpleBunkerModeAccount](https://github.com/ethlabs-org/PQAI-Accounts/blob/d4d93bcfccb1dc2e85bbdd462ac960af2152e344/src/SimpleBunkerModeAccount.sol#L202-L220)
+checks whether the message hash is registered and ignores the signature
+bytes. Changing signers left an existing approval in place. Revoking the
+approval or passing its expiry ended it. A fresh nonce produced a different
+hash and needed its own approval.
+
+We kept the approved hash fixed and varied the signature field. These
+lengths are test inputs. Use the encoding your wallet specifies.
+
+| Verifier | Empty or 31 zero bytes | 32 zero bytes |
+| --- | --- | --- |
+| Direct ERC-1271 | Accepted | Accepted |
+| TypeScript with ethers, Python, Rust and Go | Accepted | Accepted |
+| TypeScript with viem | Rejected | Accepted |
+| Ruby | RPC error | Accepted |
+
+Test the exact bytes your wallet returns. Treat an RPC error as a failed
+check and keep the sign-in pending until you can verify it. Separately,
+decide how to [end existing sessions](/docs/sessions#revocation).
 
 ## Per-library configuration
 
@@ -124,9 +189,10 @@ configure(await createViemConfig({ publicClient }))
 or v6 at runtime. Both support EIP-1271 and ERC-6492; the viem path needs viem
 v2 or newer.
 
-Without any config, contract-account verification fails with
-`SiweErrorType.MISSING_CONFIG`; EOA sign-ins keep working, which is exactly why
-this gets missed until a Safe user shows up.
+Without an explicit config, the library tries to load ethers. If that
+fails, verification returns `SiweErrorType.MISSING_CONFIG`. If ethers
+loads without a provider, ordinary recovery can still succeed, but the
+library cannot call a contract.
 
 Useful exports:
 
@@ -161,7 +227,7 @@ Contract support lives behind the `alloy` feature:
 
 ```toml
 [dependencies]
-signinwithethereum = { version = "0.7", features = ["alloy"] }
+signinwithethereum = { version = "0.8.1", features = ["alloy"] }
 ```
 
 Then set `rpc_url` on the verification options:
@@ -172,6 +238,8 @@ use signinwithethereum::{Message, VerificationOpts};
 let opts = VerificationOpts {
     domain: Some("example.com".parse().unwrap()),
     nonce: Some(stored_nonce),
+    uri: Some("https://example.com/login".parse().unwrap()),
+    chain_id: Some(1),
     rpc_url: Some("https://eth.llamarpc.com".into()),
     ..Default::default()
 };
@@ -179,10 +247,11 @@ let opts = VerificationOpts {
 message.verify(&signature, &opts).await.unwrap();
 ```
 
-Rust checks for the ERC-6492 suffix *before* trying `ecrecover`, then falls back
-to EIP-1271. Relevant `VerificationError` variants: `RpcRequired` (a wrapped
-signature arrived with no `rpc_url` set), `ContractCall` (the account rejected
-it), and `SignatureLength` (not 65 bytes and the `alloy` feature is off).
+Wrapped signatures require RPC access. Without it, Rust returns
+`VerificationError::RpcRequired`. A provider on the wrong network produces
+`RpcChainIdMismatch`. Some failed calls to `isValidSignature` surface as
+the original recovery error, so the error alone may not tell you whether
+the account rejected the signature or the call failed.
 
 ### Python
 
@@ -199,13 +268,15 @@ message.verify(
     signature,
     domain="example.com",
     nonce=stored_nonce,
+    uri="https://example.com/login",
     chain_id=1,
     provider=provider,
 )
 ```
 
-`is_eip6492_signature(signature)` reports the wrapper. A provider on the wrong
-network raises `ChainIdMismatch`.
+`is_eip6492_signature(signature)` detects the wrapper. Python checks the
+provider’s chain ID on the contract path and raises `ChainIdMismatch` for
+a mismatch. Some RPC errors surface as `InvalidSignature`.
 
 ### Go
 
@@ -250,12 +321,10 @@ type ContractSignatureVerifier interface {
 }
 ```
 
-A `nil` `ContractVerifier` disables the fallback entirely. `IsEIP6492Signature`
-reports the wrapper, and a mismatched provider chain returns
-`ErrInvalidSignatureChain`. Note that only genuine EVM reverts (JSON-RPC error
-code `3`) are read as "signature not valid"; transport failures surface as
-errors rather than as rejections, so a flaky RPC will not quietly log people
-out.
+A `nil` `ContractVerifier` disables the fallback. `IsEIP6492Signature`
+detects the wrapper. In v1.0.0, the built-in verifier returns
+`ErrInvalidSignatureChain` on a chain mismatch. It treats JSON-RPC error
+code `3` as a revert and propagates other call errors.
 
 ### Ruby
 
@@ -266,7 +335,8 @@ Siwe.configure do |c|
   c.rpc_url = ENV["ETH_RPC_URL"]
 end
 
-message.verify!(signature: sig, domain: "example.com", nonce: stored_nonce)
+message.verify!(signature: sig, domain: "example.com", nonce: stored_nonce,
+                uri: "https://example.com/login", chain_id: 1)
 ```
 
 Ruby takes the simplest route: when `ecrecover` fails, it makes one
@@ -283,25 +353,15 @@ wrapper. Failures are `:invalid_signature_chain_id` for a chain mismatch and
 ## EIP-7702 delegated EOAs
 
 [EIP-7702](https://eips.ethereum.org/EIPS/eip-7702) lets an EOA point at a
-contract's code while keeping its own address and its own key. The account is
-not migrated and not replaced: the address stays an EOA address, the private
-key still exists, and `personal_sign` still produces a normal 65-byte signature
-that `ecrecover` resolves.
+contract’s code while keeping its own address. The account can have a 23-byte
+delegation indicator and still sign with its original key. A delegate that
+implements `isValidSignature` may also accept a different signature. Test both
+paths with your wallet.
 
-So SIWE sign-in for a delegated EOA needs nothing special. The EOA path handles
-it, offline, exactly as before.
-
-Two things are worth knowing:
-
-- **Do not test for "contract account" by checking whether the address has
-  code.** A delegated EOA has code (a 23-byte delegation indicator pointing at
-  its delegate) and would fail that test while still verifying by recovery.
-  Attempting recovery and falling back only when it fails gets this right without
-  ever asking the question.
-- **The wallet may still choose the contract path.** If the delegate implements
-  `isValidSignature`, a wallet is free to return a signature that only validates
-  that way. Configuring an RPC costs you nothing when recovery succeeds, because
-  the call is never made, so configure it anyway.
+Decide whether an app requires approval by the account’s current code. In
+that case a successful offline recovery alone is insufficient. A provider
+configured as a fallback may never be called. Ordinary EIP-7702 delegation
+by itself leaves the original key able to change the delegation.
 
 ## Checklist
 
@@ -310,5 +370,6 @@ Two things are worth knowing:
 - [ ] You accept a fixed set of chain ids rather than whatever arrives
 - [ ] You have signed in once with a deployed contract account, such as a Safe
 - [ ] You have signed in once with a wallet that has not been deployed yet
-- [ ] RPC failures are handled as failures, not as rejected sign-ins
+- [ ] An unavailable required check prevents the app from issuing a session
+- [ ] The app rejects a fresh challenge signed by a key the account has retired
 - [ ] Rate limits account for the contract path costing a network round trip; see [Security considerations](/docs/security-considerations)

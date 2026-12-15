@@ -28,7 +28,7 @@ export function componentMarkdown($: CheerioAPI, name: string): string {
   }
 
   switch (name) {
-    case 'HomeHero': return prose('.hero')
+    case 'HomeHero': return prose('.pqai-notice, .hero')
     case 'HomeUsedBy': return join([
       prose('.used-by-label'),
       $('.used-by-set').first().find('a').toArray().map((node) =>

@@ -1,23 +1,19 @@
 ---
 title: Sessions
-description: A SIWE signature authenticates a sign-in, not a session. How to issue one, store nonces, revoke, re-authenticate, and handle account switches.
+description: How to start a session after a SIWE sign-in, consume a nonce once and revoke access when a wallet changes keys.
 ---
 
 # Sessions
 
-Verification tells you one thing: at this moment, someone holding the key for
-this address signed this message. That is an authentication event. It is not a
-session, it does not persist, and it is not something to hand back to the client
-and trust on the next request.
-
-Everything after `verify()` returns is ordinary web session work. SIWE replaces
-the password, not the cookie.
+SIWE verifies a sign-in. Your app decides how long the user stays signed in.
+That distinction matters when a [smart wallet](/docs/smart-accounts) changes
+its keys. The wallet might reject a signature today that it accepted yesterday.
+The session you issued yesterday may still work.
 
 ::: warning
-Never accept a message and signature as a credential on subsequent requests.
-A client that re-sends the same pair on every call has handed you a bearer token
-with no expiry that you cannot revoke, and you have paid an `ecrecover` or an
-RPC round trip for each request. Verify once, then issue a session.
+Use a fresh challenge for each sign-in. Verify the response, consume the nonce
+once and issue a session. Never accept the same signed message as a credential
+on subsequent requests.
 :::
 
 ## Issuing a session
@@ -33,18 +29,24 @@ You have three realistic options.
 **Encrypted cookies** are the default worth reaching for. The browser attaches
 the cookie automatically, `httpOnly` keeps JavaScript away from it, and an
 encrypted payload cannot be forged or read by the client. The quickstart uses
-[iron-session](https://github.com/vvo/iron-session) for exactly this:
+[iron-session](https://github.com/vvo/iron-session). This example adds a
+server-side [nonce store](#nonce-storage). Implement `consumeNonce` so it returns
+true only for the first request to claim an unexpired nonce.
 
 ```typescript
+if (!session.nonce) throw new Error('Missing sign-in challenge')
 const { data } = await siweMessage.verify({
   signature,
-  domain: process.env.NEXT_PUBLIC_DOMAIN ?? new URL(request.url).host,
+  domain: expectedDomain,
+  uri: expectedUri,
+  chainId: expectedChainId,
   nonce: session.nonce,
 })
+if (!(await consumeNonce(session.nonce))) throw new Error('Challenge used or expired')
 
 session.address = data.address
 session.chainId = data.chainId
-session.nonce = undefined // single use, spend it
+session.nonce = undefined
 await session.save()
 ```
 
@@ -100,46 +102,36 @@ still worth replaying.
 
 ## Nonce storage
 
-The nonce is what makes a signature usable exactly once. That property is
-entirely yours to enforce, and it needs somewhere to live between the two
-requests that make up a sign-in.
+Generate a fresh nonce on the server with `generateNonce()`. Bind it to the
+pending sign-in and let it expire after a few minutes. Reject the sign-in if
+the expected nonce is missing or differs from the signed one.
 
-Three requirements:
+Consider two requests arriving with the same signed message and the same
+cookie. Both can pass verification before either receives an updated cookie.
+Clearing the cookie alone can’t enforce single use.
 
-1. **Server-issued.** Generate it with the library's `generateNonce()` (96 bits
-   of `crypto.getRandomValues`) and never accept one the client supplied.
-2. **Single use.** Delete it the moment verification succeeds. A nonce that
-   survives verification is not a nonce.
-3. **Short-lived.** Give it a TTL of a few minutes so unspent nonces expire on
-   their own rather than accumulating.
+After verification, consume the nonce in one atomic operation on the server.
+Only the request that succeeds may create a session.
 
-Where to put it:
-
-- **In the pending session**: the simplest option, and what the quickstart
-  does. Write the nonce into the session cookie when it is issued, clear it on
-  success. No shared storage, and the nonce is naturally scoped to one browser.
-- **In Redis, keyed by nonce, with a TTL**: the right shape when you have
-  several application servers or no session before sign-in. `SET nonce … EX 300
-  NX`, then `DEL` on success; the `NX` makes the write itself the uniqueness
-  check.
-- **In your database**: fine, but remember the cleanup job. A nonce table with
-  no expiry becomes a very large table.
+- **Redis.** Set a unique key with an expiry when issuing the nonce. On
+  verification, require [`DEL`](https://redis.io/docs/latest/commands/del/) on
+  that key to return `1`.
+- **Database.** Delete the matching unexpired row and require exactly one
+  deleted row. Schedule cleanup of expired rows.
 
 Rate-limit the endpoint that issues nonces. Without a limit, anyone can fill
 whatever store you chose.
 
 ## Revocation
 
-Signing out has to end the session on the server. Clearing a cookie
-client-side is a suggestion, not a revocation.
+On sign-out, invalidate the session on the server and clear the browser
+cookie. A copied cookie can still work until expiry if the server keeps no
+revocation state.
 
-```typescript
-export async function POST() {
-  const session = await getSession()
-  session.destroy()
-  return Response.json({ ok: true })
-}
-```
+When a wallet removes a signer, [the validity of a sign-in can change](https://eips.ethereum.org/EIPS/eip-4361#session-invalidation).
+Revoke affected sessions for that address and chain when you learn of the
+change. If your app can’t reliably detect key changes, keep sessions short
+and check the wallet’s current rules again before sensitive actions.
 
 Beyond a single sign-out, decide up front how you would:
 
@@ -158,11 +150,10 @@ A session says who someone is. It does not say they are still at the keyboard.
 For operations where that matters, changing a payout address, deleting an
 account, signing off on something expensive, ask for a fresh signature.
 
-Run the same flow: new nonce, new message, verify, and check that the recovered
-address matches the session's. Put a `Request ID` or a purposeful statement in
-the message so the wallet prompt says what is being approved rather than "sign
-in" again. Record the time and treat the elevation as short-lived, minutes, not
-the rest of the session.
+Issue a new challenge for the session’s address and chain. Verify it under
+the account’s current rules. Use the statement to explain why the app is
+asking for another sign-in. Check permission for the operation separately
+and limit how long the fresh sign-in counts.
 
 This is a step up in privilege, not a new session. Do not reissue the session
 cookie on the back of it.

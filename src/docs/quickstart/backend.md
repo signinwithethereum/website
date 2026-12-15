@@ -35,7 +35,10 @@ configure(
 )
 ```
 
-The RPC connection is needed for smart contract wallet verification ([EIP-1271](https://eips.ethereum.org/EIPS/eip-1271)). For regular EOA wallets, signature verification is purely cryptographic, so no RPC call is needed. The library handles this distinction automatically.
+The RPC connection lets the library ask a smart wallet to verify a signature.
+In [TypeScript 4.2.1](/docs/smart-accounts#versions-reviewed), a matching
+ECDSA signature succeeds before that call. If your app requires approval by
+the wallet’s current code, configuring RPC alone won’t enforce it.
 
 This module is imported for its side effect (`import '@/lib/siwe'`) by routes that call `verify()`.
 
@@ -54,6 +57,7 @@ The app has four routes. Together they implement a nonce-based authentication fl
 ```typescript
 const siweMessage = new SiweMessage(message)
 
+if (!session.nonce) throw new Error('Missing sign-in challenge')
 const { data } = await siweMessage.verify({
   signature,
   domain: process.env.NEXT_PUBLIC_DOMAIN ?? new URL(request.url).host,
@@ -63,11 +67,14 @@ const { data } = await siweMessage.verify({
 // Store verified identity in session
 session.address = data.address
 session.chainId = data.chainId
-session.nonce = undefined  // invalidate nonce, one-time use
+session.nonce = undefined  // clear the pending nonce in this browser
 await session.save()
 ```
 
-The `domain` parameter uses `NEXT_PUBLIC_DOMAIN` when set, falling back to the request's `Host` header. Set it explicitly when running behind a reverse proxy.
+The example adds an explicit check for a missing challenge. In production,
+set the expected domain, URI and chain ID from trusted server configuration.
+Use [server-side nonce storage](/docs/sessions#nonce-storage) to prevent two
+concurrent requests from creating sessions with the same challenge.
 
 ### `GET /api/me`
 
@@ -81,11 +88,9 @@ The `domain` parameter uses `NEXT_PUBLIC_DOMAIN` when set, falling back to the r
 
 When you call `siweMessage.verify()`, the library validates:
 
-1. **Domain binding**: the message's domain matches your server (prevents phishing)
-2. **Nonce match**: the nonce matches what your server issued (prevents replay attacks)
-3. **Signature recovery**: the recovered address matches the message's claimed address
-4. **Time validation**: checks `expirationTime` and `notBefore` if present
-5. **EIP-1271**: for smart contract wallets, calls `isValidSignature` onchain
+1. **Expected fields.** The library compares the domain, nonce, URI and chain ID you supply with the signed values. The example passes only the domain and nonce.
+2. **Time bounds.** It checks `expirationTime` and `notBefore` when present.
+3. **Signature.** It accepts a matching recovered address. If recovery fails or the address differs, it tries the configured wallet adapter.
 
 If any check fails, `verify()` throws a `SiweError` with a typed error:
 
