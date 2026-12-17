@@ -141,20 +141,27 @@ An alternative is letting the client construct the message but having the server
 
 ### EOA vs. Smart Contract Wallets
 
-For regular EOA wallets, signature verification is purely cryptographic, so no network call is needed. For smart contract wallets (multisigs, account abstraction), the library calls `isValidSignature` ([EIP-1271](https://eips.ethereum.org/EIPS/eip-1271)) onchain, which requires an RPC connection:
+For an ordinary externally owned account (EOA), a server can recover the signer’s address offline. Recovery cannot tell you whether the account has since changed its signing rules.
+
+**Configuring RPC enables contract checks. It doesn’t require them.** In [TypeScript 4.2.1](/docs/libraries/typescript#eip-1271-smart-contract-signatures), `verify()` accepts a matching ECDSA signature before calling the wallet. If recovery fails or gives a different address, the library tries the configured wallet adapter.
+
+Configure a trusted RPC endpoint for the chain your server expects.
 
 ```typescript
 import { configure, createConfig } from '@signinwithethereum/siwe'
 
-// Required for smart contract wallet support
-configure(await createConfig(process.env.ETH_RPC_URL || 'https://eth.llamarpc.com'))
+const rpcUrl = process.env.ETH_RPC_URL
+if (!rpcUrl) throw new Error('Missing Ethereum RPC endpoint')
+configure(await createConfig(rpcUrl))
 ```
 
-Without this configuration, smart contract wallet signatures will fail. The library also supports [EIP-6492](https://eips.ethereum.org/EIPS/eip-6492) for **undeployed** contract wallets when using viem v2+.
+If your app requires the account’s approval, enforce that policy before issuing a session. Handle [ERC-6492 wrappers](/docs/smart-accounts#erc-6492-accounts-that-do-not-exist-yet) first. For a deployed wallet, require a successful [ERC-1271](https://eips.ethereum.org/EIPS/eip-1271) `isValidSignature` check on the account itself. Reject the sign-in if the wallet refuses. If a required check is unavailable, let the user retry without granting access.
+
+Test a fresh challenge signed by the original key after a wallet changes its rules. Confirm that your app checks the wallet and honors its decision. [Delegation and key retirement](/pqai#verification-profile) have different effects on the original key.
 
 ### Strict Mode
 
-For higher assurance, enable strict mode to require `uri` and `chainId` verification in addition to `domain` and `nonce`:
+Strict mode requires the expected `uri` and `chainId` in addition to `domain` and `nonce`. It leaves the signature verification order unchanged.
 
 ```typescript
 const result = await message.verify(
@@ -171,7 +178,9 @@ const result = await message.verify(
 
 ## Session Management
 
-Signature verification proves identity at a point in time. After that, session security determines how long that proof remains valid.
+A SIWE signature authenticates a sign-in. Your app decides what the session unlocks. Review permissions such as creating API keys, managing balances and changing payout addresses. Require fresh authentication and check authorization separately for sensitive actions.
+
+When a wallet removes a signer, [revoke affected sessions](/docs/sessions#revocation). If you can’t reliably detect key changes, shorten session lifetimes and recheck the account’s current rules before sensitive actions.
 
 **Recommendations**:
 
@@ -232,7 +241,8 @@ Before deploying to production:
 - [ ] Session cookies use `httpOnly`, `secure`, and `sameSite` flags
 - [ ] Session secret is at least 32 characters, from an environment variable
 - [ ] Sessions are encrypted (not just signed)
-- [ ] RPC is configured for smart contract wallet support (EIP-1271)
+- [ ] Required wallet checks run on the expected chain and stop sign-in on rejection or RPC failure
+- [ ] Tests cover fresh signatures and existing sessions after a key change
 - [ ] Authentication endpoints are rate-limited
 - [ ] Application is served over HTTPS
 - [ ] `NEXT_PUBLIC_DOMAIN` is set when behind a reverse proxy

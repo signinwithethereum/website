@@ -253,8 +253,10 @@ requireText('index.md', [/Sign in with Ethereum/i, /ERC-4361/, /nonce/i, /sign.*
 check(pages.get('index.md')?.links.includes(`${origin}/pqai.md`), 'index.md is missing its PQAI roadmap link')
 requireText('pqai.md', [/public key/i, /ERC-4361/, /ERC-1271/, /roadmap/i, /31 January/i, /open questions/i])
 requireText('docs/smart-accounts.md', [/leanSPHINCS/, /7,741/, /31 zero bytes/, /RPC error/])
+requireText('docs/security-considerations.md', [/Configuring RPC enables contract checks/i, /revoke affected sessions/i])
+requireText('docs/libraries/typescript.md', [/A match succeeds immediately/i, /wallet approved the signature/i])
 check(pages.get('pqai.md')?.links.includes(`${origin}/docs/smart-accounts.md#pqai-tests`), 'Missing link to the PQAI test results')
-for (const section of ['users', 'developers', 'roadmap', 'open-questions']) {
+for (const section of ['whats-at-risk', 'users', 'developers', 'verification-profile', 'roadmap', 'open-questions']) {
   check(pages.get('pqai.md')?.links.includes(`#${section}`), `pqai.md is missing its link to #${section}`)
 }
 requireText('contact.md', [/contact@siwe\.xyz/, /name/i, /email/i, /message/i, /maintainers/i])

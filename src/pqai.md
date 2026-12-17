@@ -6,17 +6,23 @@ outline: 2
 
 # SIWE and the PQAI transition
 
-_15 December 2026_
+_Updated 17 December 2026_
 
 **SIWE needs to follow your account’s current signing rules.** When you retire a key, it should stop working for sign-in even if your Ethereum address stays the same.
 
-To prepare for [Ethereum’s post-quantum and post-AI transition (PQAI)](https://blog.ethereum.org/2026/12/08/pqai-2), we’re testing how all five SIWE libraries handle key changes. Over the coming months, we’ll work out when apps need to check those rules onchain.
+To prepare for [Ethereum’s post-quantum and post-AI transition (PQAI)](https://blog.ethereum.org/2026/12/08/pqai-2), we’re testing all five SIWE libraries and drafting a [verification profile for ERC-4361](#verification-profile). It will describe how apps can check which signatures an account accepts today.
 
 ## In brief
 
 - [Most users](#users) can keep signing in as usual. There’s one precaution for people who deliberately keep a public key hidden.
-- [Developers integrating SIWE](#developers) can keep the [ERC-4361](https://eips.ethereum.org/EIPS/eip-4361) version 1 message. Check what happens when a wallet retires a key.
+- [Developers integrating SIWE](#developers) can keep the [ERC-4361](https://eips.ethereum.org/EIPS/eip-4361) version 1 message. Review [what a session unlocks](#whats-at-risk) and test what happens when a wallet retires a key.
 - [Our roadmap](#roadmap) runs through January. One [open question](#open-questions) is when apps should check the chain.
+
+## What’s at risk? {#whats-at-risk}
+
+Signing a SIWE message doesn’t send a transaction. It lets an app sign you in. What happens next depends on the permissions the app gives you.
+
+Suppose you replace a compromised key but keep your Ethereum address. If an app still trusts the old key, someone who has it could sign in as you. Depending on the app, that could let them read private data, create API keys, change a payout address or use permissions you’ve delegated.
 
 ## What’s changing for users? {#users}
 
@@ -43,15 +49,26 @@ Both tests used SIWE v1. We configured a node for every library, but a matching 
 
 ### What permanent retirement means for SIWE
 
-[EIP-7851](https://eips.ethereum.org/EIPS/eip-7851) proposes letting an account permanently disable its original key for transactions and delegation changes. [EIP-8151](https://eips.ethereum.org/EIPS/eip-8151) proposes restrictions on signature recovery onchain. Neither would change how your server verifies signatures offline.
+[Ethereum’s roadmap](https://pq.ethereum.org/plan/) targets Q1 2027 for Hegotá. The [upgrade scope](https://eips.ethereum.org/EIPS/eip-8081) is still open. Two proposals under consideration matter for SIWE.
 
-For an account that has retired its original key, recovering the right address is no longer enough. The app should check the account’s current rules on the chain named in the message. If the check fails or the chain is unavailable, the app should never fall back to accepting the retired key.
+- [EIP-8298](https://eips.ethereum.org/EIPS/eip-8298) would let an account adopt smart wallet code while keeping its address.
+- [EIP-8151](https://eips.ethereum.org/EIPS/eip-8151) would restrict when Ethereum’s onchain `ecRecover` function returns an address. The proposal makes exceptions, including for EIP-7702 delegation.
+
+Neither proposal changes how a server recovers addresses offline. Even if a key loses the ability to send transactions, it can still sign a fresh SIWE message.
+
+### A verification profile for ERC-4361 {#verification-profile}
+
+Our draft keeps the SIWE v1 message. The goal is to let people keep signing in with their upgraded wallets while preventing a retired key from granting access on its own.
+
+When an account requires wallet approval, the app should check the wallet’s current rules on the expected chain. If the wallet rejects the signature or the node is unavailable, the app should stop sign-in. Falling back to address recovery could let the old key back in.
+
+The profile is a proposal. [How to handle delegated accounts](#open-questions) is still open, and the library defaults haven’t changed.
 
 ### What you can do today
 
 1. Check the expected origin, URI, chain ID and time window. Issue a [single-use nonce](/docs/sessions#nonce-storage) and consume it atomically before creating a session.
-2. Test [smart account verification](/docs/smart-accounts) on each chain you support. If your app requires the account’s approval, require a successful [ERC-1271](https://eips.ethereum.org/EIPS/eip-1271) check on that chain. If the check is unavailable, pause sign-in and let the user retry.
-3. Test what happens to [existing sessions](/docs/sessions#revocation) when a wallet removes a signer. A key change doesn’t clear an app’s session cookie.
+2. Test [smart account verification](/docs/smart-accounts) on each chain you support. If your app requires [ERC-1271](https://eips.ethereum.org/EIPS/eip-1271) approval, [verify that the wallet actually gets called](/docs/security-considerations#signature-verification).
+3. Review what a signed-in user can do. Test how your app [revokes existing sessions](/docs/sessions#revocation) when a wallet removes a signer. A key change doesn’t clear an app’s session cookie.
 
 If you build a wallet, give integrators a signed SIWE example they can verify before and after a key change. Include an [ERC-6492](https://eips.ethereum.org/EIPS/eip-6492) example if the wallet can sign in before deployment.
 

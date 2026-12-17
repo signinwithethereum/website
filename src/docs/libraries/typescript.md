@@ -197,7 +197,7 @@ configure(await createConfig('https://eth.llamarpc.com'))
 
 #### `createViemConfig(opts?: ViemConfigOpts): Promise<SiweConfig>`
 
-Creates a config from a viem `PublicClient`. Supports EIP-1271 and EIP-6492 signatures automatically with viem v2+.
+Creates a config from a viem `PublicClient`. With viem v2+, the adapter supports EIP-1271 and EIP-6492 on the [contract verification path](#eip-1271-smart-contract-signatures).
 
 ```typescript
 import { createPublicClient, http } from 'viem'
@@ -374,18 +374,18 @@ enum SiweErrorType {
 
 ### EIP-6492 Support
 
-The library supports [EIP-6492](https://eips.ethereum.org/EIPS/eip-6492) signatures for undeployed smart contract wallets:
+[ERC-6492](https://eips.ethereum.org/EIPS/eip-6492) lets a wallet sign before deployment. A wrapped signature can also reach the server after deployment. The helper detects the wrapper suffix.
 
 ```typescript
 import { isEIP6492Signature } from '@signinwithethereum/siwe'
 
 // Check if a signature uses EIP-6492 format
 if (isEIP6492Signature(signature)) {
- console.log('This is an EIP-6492 signature from an undeployed contract wallet')
+ console.log('Detected the ERC-6492 signature suffix')
 }
 ```
 
-EIP-6492 verification is handled automatically when using viem v2+ or ethers with a provider.
+The suffix alone tells you neither the deployment state nor whether the proof is valid. The viem v2+ and ethers adapters support [wrapper verification](/docs/smart-accounts#erc-6492-accounts-that-do-not-exist-yet) with RPC access.
 
 ### Parser Package
 
@@ -630,24 +630,33 @@ export async function POST(request: Request) {
 
 ### EIP-1271 Smart Contract Signatures
 
-Verify signatures from smart contract wallets. This requires a configured provider:
+In [TypeScript 4.2.1](https://github.com/signinwithethereum/siwe/blob/3829570877743037e08ce5b1663519d18ff67300/packages/siwe/lib/client.ts#L531-L596), `verify()` first tries to recover the signer’s address. A match succeeds immediately. If recovery fails or the addresses differ, `verify()` tries the configured wallet adapter.
+
+This example enables that fallback and binds the sign-in to the server’s expected domain, URI, chain and nonce.
 
 ```typescript
 import { SiweMessage, configure, createViemConfig } from '@signinwithethereum/siwe'
 import { createPublicClient, http } from 'viem'
 
-const publicClient = createPublicClient({ transport: http('https://eth.llamarpc.com') })
+const rpcUrl = process.env.ETH_RPC_URL
+if (!rpcUrl) throw new Error('Missing Ethereum RPC endpoint')
+const publicClient = createPublicClient({ transport: http(rpcUrl) })
 configure(await createViemConfig({ publicClient }))
 
 const message = new SiweMessage(messageString)
-
-// EIP-1271 verification happens automatically during verify()
-const result = await message.verify({
- signature,
- domain: 'example.com',
- nonce: expectedNonce,
-})
+const result = await message.verify(
+ {
+  signature,
+  domain: 'example.com',
+  uri: 'https://example.com/login',
+  chainId: 1,
+  nonce: expectedNonce,
+ },
+ { strict: true },
+)
 ```
+
+**A successful result alone doesn’t tell you whether the wallet approved the signature.** Strict mode checks the expected fields. It leaves the recovery order unchanged. If your app requires wallet approval, [enforce that check before starting a session](/docs/security-considerations#signature-verification). See [how the adapters behaved when we changed keys](/docs/smart-accounts#pqai-tests).
 
 ### Strict Mode
 
