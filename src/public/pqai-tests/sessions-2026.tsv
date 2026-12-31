@@ -1,0 +1,13 @@
+case	operation	digest	now_s	challenge_end_s	consumed	grant_end_s	modeled_finalized	latest	expected	observed
+approval_seen_at_head	login	H1	60	300	no	-	no	yes	hold	hold
+approval_final_at_deadline	login	H1	300	300	no	-	yes	yes	expired	expired
+approval_final_too_late	login	H1	480	300	no	-	yes	yes	expired	expired
+approval_final_in_time	login	H1	120	300	no	-	yes	yes	issue_once	issue_once
+same_challenge_again	login	H1	121	300	yes	900	yes	yes	replay	replay
+rotation_preserves_approval	recheck	H1	360	300	yes	900	yes	yes	continue	continue
+new_nonce_new_digest	login	H2	361	660	no	-	no	no	deny	deny
+revocation_seen_at_head	recheck	H1	420	300	yes	900	yes	no	block	block
+revocation_final	recheck	H1	600	300	yes	900	no	no	end	end
+required_read_missing	recheck	H1	420	300	yes	900	unknown	yes	block	block
+grant_expired_approval_survives	recheck	H1	900	300	yes	900	yes	yes	end	end
+expired_grant_new_request	login	H1	901	300	yes	900	yes	yes	replay	replay

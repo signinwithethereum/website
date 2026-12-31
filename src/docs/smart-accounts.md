@@ -50,6 +50,11 @@ threshold. A passkey wallet can verify a P-256 signature. A successful call
 tells you the account accepts that signature at the checked block. It does
 not identify the signing algorithm or guarantee the answer will stay the same.
 
+Preserve the exact proof bytes. In our [Safe 1.5.0 tests](/docs/pqai-tests#safe-approvals),
+an empty proof (`0x`) worked for a message the Safe had approved onchain.
+Padding it to 31 or 32 bytes broke verification. Reject a missing signature
+field instead of filling it with `0x`.
+
 ## ERC-6492: accounts that do not exist yet
 
 Modern smart-account wallets give a user an address before anything is deployed.
@@ -77,23 +82,28 @@ deployed, check the inner signature against its current code first. If that
 fails, the ERC-6492 procedure simulates preparation and retries. Keep these
 calls in simulation. Signing in should never broadcast a factory transaction.
 
+If your app requires approval in the current chain state, check the deployed
+account directly with the inner proof. In [one of our tests](/docs/pqai-tests#wrapped-proofs),
+all six configurations accepted a wrapper that created an approval during
+simulation. The Safe rejected the inner proof both before and after the call.
+
 ## Which check runs first? {#versions-reviewed}
 
 [ERC-6492](https://eips.ethereum.org/EIPS/eip-6492#verifier-side) specifies
 wrapper detection first, then ERC-1271 for accounts with code, then recovery
 for accounts without code.
 
-On 15 December 2026 we reviewed the following versions. In all five, a
-matching ordinary ECDSA signature can succeed before the library asks the
-account to approve it. The table shows where the built-in checks run.
+On 31 December 2026 we tested these five releases with RPC enabled. In all
+five, a matching ordinary ECDSA signature can succeed before the library
+asks the account to approve it.
 
 | Library | Verification order |
 | --- | --- |
-| [TypeScript 4.2.1](https://github.com/signinwithethereum/siwe/blob/3829570877743037e08ce5b1663519d18ff67300/packages/siwe/lib/client.ts#L519-L596) | Recover first. On failure or mismatch, try the configured wallet adapter. |
-| [Python 5.1.0](https://github.com/signinwithethereum/siwe-py/blob/b303f3094ebc59bf86c44a03386ab021e05f32a4/siwe/siwe.py#L451-L517) | Recover first. With a provider, check the chain and route to 6492 or 1271 on failure or mismatch. |
-| [Rust 0.8.1](https://github.com/signinwithethereum/siwe-rs/blob/a081a5dc1974a8a0e105457f6a91f3be82c45932/src/lib.rs#L654-L716) | With Alloy and an RPC URL, check the chain ID first. Handle wrappers before recovery. Try 1271 if recovery fails. |
-| [Go 1.0.0](https://github.com/signinwithethereum/siwe-go/blob/be7c5f0460bdb12b46a735581d3c1c03ccd9f123/siwe.go#L428-L453) | Recover first. On failure or mismatch, call the optional contract verifier. |
-| [Ruby 0.3.0](https://github.com/signinwithethereum/siwe-rb/blob/07481a268a2487458c84e6594300497858ab5142/lib/siwe/message.rb#L171-L244) | Recover first. With an RPC client, check the chain and run the universal validator on failure or mismatch. |
+| [TypeScript 4.2.2](https://github.com/signinwithethereum/siwe/blob/e9f6d54b67a15cf7d91800a6f63fba04a6c7b3c5/packages/siwe/lib/client.ts#L621-L643) | Recover first. On failure or mismatch, try the configured wallet adapter. |
+| [Python 5.1.1](https://github.com/signinwithethereum/siwe-py/blob/ed667aa810bd41b8f9aadbefec4d48547437dc75/siwe/siwe.py#L488-L552) | Recover first. With a provider, check the chain and route to 6492 or 1271 on failure or mismatch. |
+| [Rust 0.8.2](https://github.com/signinwithethereum/siwe-rs/blob/7efd5b55a387284c46f659f27fda2cef23b0e595/src/lib.rs#L654-L712) | With Alloy and an RPC URL, check the chain ID first. Handle wrappers before recovery. Try 1271 if recovery fails. |
+| [Go 1.0.1](https://github.com/signinwithethereum/siwe-go/blob/ceb4eeb7843d72761fb89b7b328fc4bc171d67cc/siwe.go#L428-L449) | Recover first. On failure or mismatch, call the optional contract verifier. |
+| [Ruby 0.3.1](https://github.com/signinwithethereum/siwe-ruby/blob/5f6f927967bed56750cf6b7348105144d4508f04/lib/siwe/message.rb#L176-L221) | Recover first. With an RPC client, check the chain and run the universal validator on failure or mismatch. |
 
 If you require approval by the account’s current code, check that your
 integration actually calls the account. The [PQAI roadmap](/pqai) explains
@@ -103,9 +113,14 @@ why this matters when a wallet changes keys.
 
 On 15 December 2026 we ran 25 cases on a local Ethereum chain using the
 [Ethlabs account contracts](https://github.com/ethlabs-org/PQAI-Accounts/tree/d4d93bcfccb1dc2e85bbdd462ac960af2152e344).
-We tested the [versions above](#versions-reviewed) with RPC enabled. TypeScript
-ran twice, with ethers 6.16.0 and viem 2.47.5. We compared each result with
-a direct ERC-1271 call at the same block whenever the address had code.
+We tested TypeScript 4.2.1, Python 5.1.0, Rust 0.8.1, Go 1.0.0 and Ruby 0.3.0
+with RPC enabled. TypeScript ran twice, with ethers 6.16.0 and viem 2.47.5.
+Whenever the address had code, we compared each result with a direct
+ERC-1271 call at the latest mined block.
+
+The [31 December follow-up](/docs/pqai-tests) reproduced all 150 decisions
+with the original versions. With the [newer releases](#versions-reviewed),
+one Rust result varied at the [approval deadline](/docs/pqai-tests#expiry).
 
 ### A wallet changes its owner
 
@@ -131,10 +146,10 @@ the current leanSPHINCS owner and rejected the previous owner after rotation.
 They also accepted fresh signatures from the original ECDSA key, even though
 the contract rejected those signatures.
 
-EIP-7702 leaves that key able to change the delegation. This was a local
-comparison of verification rules. The Ethlabs factory deploys a separate
-account. A network that permanently disables the original key would require
-a separate test.
+EIP-7702 leaves that key able to change the delegation. The Ethlabs factory
+deploys a separate account. We later tested [key retirement](/docs/pqai-tests#native-retirement)
+in a local Ethereum execution model. All six configurations still accepted
+a fresh signature from the original key after the model disabled it.
 
 ### A wallet approves individual messages
 
@@ -227,7 +242,7 @@ Contract support lives behind the `alloy` feature:
 
 ```toml
 [dependencies]
-signinwithethereum = { version = "0.8.1", features = ["alloy"] }
+signinwithethereum = { version = "0.8.2", features = ["alloy"] }
 ```
 
 Then set `rpc_url` on the verification options:
@@ -252,6 +267,10 @@ Wrapped signatures require RPC access. Without it, Rust returns
 `RpcChainIdMismatch`. Some failed calls to `isValidSignature` surface as
 the original recovery error, so the error alone may not tell you whether
 the account rejected the signature or the call failed.
+
+Check the block tag on the actual RPC request. In our [expiry test](/docs/pqai-tests#expiry),
+Alloy 1.8.3 used `pending`. The wallet’s approval expired in pending state
+while remaining valid at the latest mined block.
 
 ### Python
 
@@ -322,7 +341,7 @@ type ContractSignatureVerifier interface {
 ```
 
 A `nil` `ContractVerifier` disables the fallback. `IsEIP6492Signature`
-detects the wrapper. In v1.0.0, the built-in verifier returns
+detects the wrapper. In v1.0.1, the built-in verifier returns
 `ErrInvalidSignatureChain` on a chain mismatch. It treats JSON-RPC error
 code `3` as a revert and propagates other call errors.
 
@@ -347,8 +366,10 @@ Per-call configuration goes through `Siwe::Config.new(rpc_url:)`, or
 `Siwe::Config.new(rpc:)` with a pre-built client, anything responding to
 `eth_call(to:, data:, block:)` and `chain_id` will do, so a cached client or a
 test double drops straight in. `Siwe.eip6492_signature?(hex)` reports the
-wrapper. Failures are `:invalid_signature_chain_id` for a chain mismatch and
-`:rpc_error` for a transport problem.
+wrapper. A chain mismatch produces `:invalid_signature_chain_id`. Ruby
+reports `:rpc_error` for both transport and JSON-RPC errors. On the
+[empty Safe proof](/docs/pqai-tests#safe-approvals), we saw that error
+and confirmed the bundled validator reverted in a separate call.
 
 ## EIP-7702 delegated EOAs
 

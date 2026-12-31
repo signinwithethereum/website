@@ -38,19 +38,25 @@ domain: process.env.NEXT_PUBLIC_DOMAIN ?? new URL(request.url).host,
 
 **Prevents**: replay attacks where a previously signed message is resubmitted.
 
-The server generates a nonce, stores it in the session, and requires the signed message to include the same nonce. After verification, the nonce is invalidated:
+Bind a server-generated nonce to the sign-in attempt. Use a [server-side nonce store](/docs/sessions#nonce-storage) so only one request can consume it, even if two requests arrive with the same cookie. In this example, `storeNonce` and `consumeNonce` are application functions.
 
 ```typescript
-// Generate and store in session
+// Issue a challenge with a short server-side expiry
 session.nonce = generateNonce()
+await storeNonce(session.nonce, expiresAt)
 await session.save()
 
-// Verify: nonce is checked, then cleared
+// Verify the response
+if (!session.nonce) throw new Error('Missing sign-in challenge')
 const { data } = await siweMessage.verify({
   signature,
-  domain: process.env.NEXT_PUBLIC_DOMAIN ?? new URL(request.url).host,
+  domain: expectedDomain,
+  uri: expectedUri,
+  chainId: expectedChainId,
   nonce: session.nonce,
 })
+// Complete any required wallet checks, then claim the unexpired nonce atomically
+if (!(await consumeNonce(session.nonce))) throw new Error('Challenge used or expired')
 session.nonce = undefined
 await session.save()
 ```
@@ -87,7 +93,7 @@ await siweMessage.verify({
 
 **Recommendations**:
 
-- Set `expirationTime` to 5–15 minutes from `issuedAt`.
+- Use a short sign-in window. Test whether any required [onchain approval](/docs/pqai-tests#login-deadline) can finish before both the message and nonce expire.
 - Use `issuedAt` to detect abnormally old messages even when `expirationTime` is set.
 - Account for clock skew between client and server; a few seconds of tolerance is reasonable.
 - Use `notBefore` only when you need delayed validity (e.g., scheduled authentication).
@@ -105,7 +111,7 @@ await siweMessage.verify({
 })
 ```
 
-If your application operates on multiple chains, validate that the chain ID matches one you support and handle each appropriately.
+Choose the expected chain on the server before issuing the challenge. Verify that both the signed `Chain ID` and your RPC endpoint match it. The [same address can have different owners or approvals on different chains](/docs/pqai-tests#cross-chain). A valid sign-in on another supported chain must not grant access to a profile bound to this one.
 
 ## Server-Side Message Generation
 
@@ -143,7 +149,7 @@ An alternative is letting the client construct the message but having the server
 
 For an ordinary externally owned account (EOA), a server can recover the signer’s address offline. Recovery cannot tell you whether the account has since changed its signing rules.
 
-**Configuring RPC enables contract checks. It doesn’t require them.** In [TypeScript 4.2.1](/docs/libraries/typescript#eip-1271-smart-contract-signatures), `verify()` accepts a matching ECDSA signature before calling the wallet. If recovery fails or gives a different address, the library tries the configured wallet adapter.
+**Configuring RPC enables contract checks. It doesn’t require them.** In [TypeScript 4.2.2](/docs/smart-accounts#versions-reviewed), `verify()` accepts a matching ECDSA signature before calling the wallet. If recovery fails or gives a different address, the library tries the configured wallet adapter.
 
 Configure a trusted RPC endpoint for the chain your server expects.
 
@@ -155,7 +161,9 @@ if (!rpcUrl) throw new Error('Missing Ethereum RPC endpoint')
 configure(await createConfig(rpcUrl))
 ```
 
-If your app requires the account’s approval, enforce that policy before issuing a session. Handle [ERC-6492 wrappers](/docs/smart-accounts#erc-6492-accounts-that-do-not-exist-yet) first. For a deployed wallet, require a successful [ERC-1271](https://eips.ethereum.org/EIPS/eip-1271) `isValidSignature` check on the account itself. Reject the sign-in if the wallet refuses. If a required check is unavailable, let the user retry without granting access.
+If your app requires a deployed wallet’s approval at a particular block, enforce that policy before issuing a session. Detect [ERC-6492 wrappers](/docs/smart-accounts#erc-6492-accounts-that-do-not-exist-yet) first. Require a direct [ERC-1271](https://eips.ethereum.org/EIPS/eip-1271) check with the original inner proof. [Simulating a preparation call](/docs/pqai-tests#wrapped-proofs) can make a signature pass even when the wallet would reject it at that block.
+
+Use the same block for the account code and signature checks. Where supported, [EIP-1898](https://eips.ethereum.org/EIPS/eip-1898) lets you specify the block hash and require it to be canonical. Reject the sign-in if the wallet refuses. If a required check is unavailable, let the user retry while the challenge is valid and withhold access.
 
 Test a fresh challenge signed by the original key after a wallet changes its rules. Confirm that your app checks the wallet and honors its decision. [Delegation and key retirement](/pqai#verification-profile) have different effects on the original key.
 
@@ -180,7 +188,7 @@ const result = await message.verify(
 
 A SIWE signature authenticates a sign-in. Your app decides what the session unlocks. Review permissions such as creating API keys, managing balances and changing payout addresses. Require fresh authentication and check authorization separately for sensitive actions.
 
-When a wallet removes a signer, [revoke affected sessions](/docs/sessions#revocation). If you can’t reliably detect key changes, shorten session lifetimes and recheck the account’s current rules before sensitive actions.
+When a wallet removes a signer or withdraws an approval, [revoke affected sessions](/docs/sessions#revocation) that no longer meet your policy. If you can’t reliably detect changes, shorten session lifetimes and recheck the account’s current rules before sensitive actions.
 
 **Recommendations**:
 
@@ -235,9 +243,9 @@ Before deploying to production:
 
 - [ ] `domain` passed to `verify()` is a known value, not read from the message
 - [ ] Nonces are generated server-side with `generateNonce()`
-- [ ] Nonces are single-use, cleared after successful verification
+- [ ] The server consumes each unexpired nonce atomically after verification
 - [ ] Unused nonces expire after a few minutes
-- [ ] `expirationTime` is set on messages (5–15 minutes)
+- [ ] The server checks the message deadline again after waiting for a wallet check
 - [ ] Session cookies use `httpOnly`, `secure`, and `sameSite` flags
 - [ ] Session secret is at least 32 characters, from an environment variable
 - [ ] Sessions are encrypted (not just signed)

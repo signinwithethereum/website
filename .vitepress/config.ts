@@ -118,6 +118,7 @@ export default defineConfig({
           items: [
             { text: 'Security considerations', link: '/docs/security-considerations' },
             { text: 'Smart accounts', link: '/docs/smart-accounts' },
+            { text: 'PQAI test results', link: '/docs/pqai-tests' },
             { text: 'Sessions', link: '/docs/sessions' }
           ]
         },

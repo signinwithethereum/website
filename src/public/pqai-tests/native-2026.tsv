@@ -1,0 +1,11 @@
+stage	signer	offline_match	ecrecover_without_vouch	ERC1271	ethers	viem	python	rust	go	ruby	eth_chainId	eth_getCode	eth_call
+plain	original	yes	claimed	no-code	yes	yes	yes	yes	yes	yes	1	0	0
+plain	owner	no	other	no-code	no	no	no	no	no	no	9	1	6
+plain	unrelated	no	other	no-code	no	no	no	no	no	no	9	1	6
+delegated	original	yes	claimed	no	yes	yes	yes	yes	yes	yes	1	0	0
+delegated	owner	no	other	yes	yes	yes	yes	yes	yes	yes	9	0	6
+delegated	unrelated	no	other	no	no	no	no	no	no	no	9	0	6
+retired	original	yes	empty	no	yes	yes	yes	yes	yes	yes	1	0	0
+retired	original_preexisting	yes	empty	no	yes	yes	yes	yes	yes	yes	1	0	0
+retired	owner	no	other	yes	yes	yes	yes	yes	yes	yes	9	0	6
+retired	unrelated	no	other	no	no	no	no	no	no	no	9	0	6

@@ -31,7 +31,11 @@ the cookie automatically, `httpOnly` keeps JavaScript away from it, and an
 encrypted payload cannot be forged or read by the client. The quickstart uses
 [iron-session](https://github.com/vvo/iron-session). This example adds a
 server-side [nonce store](#nonce-storage). Implement `consumeNonce` so it returns
-true only for the first request to claim an unexpired nonce.
+true only for the first request to claim an unexpired nonce. Cap its
+lifetime at the server’s sign-in deadline. If your app
+requires [wallet approval](/docs/smart-accounts#versions-reviewed), check it
+before consuming the nonce. A successful `verify()` can mean only that the
+recovered address matched.
 
 ```typescript
 if (!session.nonce) throw new Error('Missing sign-in challenge')
@@ -42,6 +46,7 @@ const { data } = await siweMessage.verify({
   chainId: expectedChainId,
   nonce: session.nonce,
 })
+// Complete any required account checks before claiming the nonce
 if (!(await consumeNonce(session.nonce))) throw new Error('Challenge used or expired')
 
 session.address = data.address
@@ -74,22 +79,22 @@ It should not carry the message or the signature.
 
 ## `Expiration Time` is not your session lifetime
 
-These are two different clocks and conflating them is the most common design
-error in SIWE integrations.
+The message’s `Expiration Time` sets the deadline for a new sign-in. Check
+that the message and nonce are still valid when you issue the session,
+especially after waiting for a wallet check. The session can have its own
+lifetime based on what it unlocks.
 
-The message's `Expiration Time` bounds how long the *signature* is acceptable,
-the window between the wallet signing and your server verifying. That is a
-network round trip and a person clicking a button. Ten minutes is generous;
-`verify()` will reject anything past it.
-
-Your session lifetime is a separate policy decision about how long the person
-stays signed in. Hours or days, depending on what the app does.
+Some wallets approve each message hash onchain. In our [local timing tests](/docs/pqai-tests#login-deadline),
+the app required approval at both the latest and finalized blocks. When we
+modeled approval becoming final after the login deadline, the user couldn’t
+sign in. A fresh nonce changed the hash and started the wait again. Test
+your deadlines with the wallets and chains you support.
 
 ```typescript
 const message = new SiweMessage({
   // ...
   issuedAt: new Date().toISOString(),
-  expirationTime: new Date(Date.now() + 10 * 60 * 1000).toISOString(), // the signature
+  expirationTime: new Date(Date.now() + 10 * 60 * 1000).toISOString(), // sign-in deadline
 })
 
 // the session, set after verification succeeds
@@ -129,9 +134,16 @@ cookie. A copied cookie can still work until expiry if the server keeps no
 revocation state.
 
 When a wallet removes a signer, [the validity of a sign-in can change](https://eips.ethereum.org/EIPS/eip-4361#session-invalidation).
-Revoke affected sessions for that address and chain when you learn of the
-change. If your app can’t reliably detect key changes, keep sessions short
-and check the wallet’s current rules again before sensitive actions.
+Check affected sessions for that address and chain. A wallet can
+[retain an approval after rotation](/docs/pqai-tests#safe-approvals) or
+withdraw it without changing signers. Revoke sessions that lose the
+approval your policy requires. If a required recheck is unavailable, block
+access until you can complete it.
+
+A successful recheck can let an existing session continue until its original
+deadline. It doesn’t establish fresh user intent or make the nonce reusable.
+If you can’t reliably detect changes, keep sessions short and ask for
+[fresh authentication](#re-authentication) before sensitive actions.
 
 Beyond a single sign-out, decide up front how you would:
 

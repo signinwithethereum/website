@@ -294,6 +294,10 @@ let opts = VerificationOpts {
 message.verify(&signature, &opts).await.unwrap();
 ```
 
+In [Rust 0.8.2](https://github.com/signinwithethereum/siwe-rs/blob/7efd5b55a387284c46f659f27fda2cef23b0e595/src/lib.rs#L693-L713), a matching ECDSA recovery can succeed without an ERC-1271 call. A failed contract check can surface as the initial recovery error.
+
+When checking a time-limited approval, record the block used for the call. In our [approval deadline test](/docs/pqai-tests#expiry), Alloy 1.8.3 used `pending`. Its timestamp passed the deadline while the latest mined block still showed a valid approval.
+
 ## Backend Integration
 
 ### Axum Example

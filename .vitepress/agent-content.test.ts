@@ -249,10 +249,20 @@ function requireText(relative: string, patterns: RegExp[]) {
   const page = pages.get(relative)!
   for (const pattern of patterns) check(pattern.test(page.text), `${relative}: missing substantive content matching ${pattern}`)
 }
-requireText('index.md', [/Sign in with Ethereum/i, /ERC-4361/, /nonce/i, /sign.*verif/i, /libraries/i, /SIWE ready for PQAI/i, /Read the roadmap/i])
+requireText('index.md', [/Sign in with Ethereum/i, /ERC-4361/, /nonce/i, /sign.*verif/i, /libraries/i, /SIWE and the PQAI transition/i, /See what we tested/i])
 check(pages.get('index.md')?.links.includes(`${origin}/pqai.md`), 'index.md is missing its PQAI roadmap link')
 requireText('pqai.md', [/public key/i, /ERC-4361/, /ERC-1271/, /roadmap/i, /31 January/i, /open questions/i])
 requireText('docs/smart-accounts.md', [/leanSPHINCS/, /7,741/, /31 zero bytes/, /RPC error/])
+requireText('docs/pqai-tests.md', [/EIP-7851/, /ERC-6492/, /Safe 1\.5\.0/, /pending/, /finalized/, /synthetic block/])
+check(pages.get('pqai.md')?.links.includes(`${origin}/docs/pqai-tests.md`), 'Missing the latest PQAI results')
+for (const [file, count] of [['december', 25], ['native', 10], ['safe', 28], ['sessions', 12]] as const) {
+  const route = `/pqai-tests/${file}-2026.tsv`
+  check(pages.get('docs/pqai-tests.md')?.links.includes(origin + route), `Missing download link for ${file}`)
+  const [header, ...rows] = (await readFile(path.join(outDir, route), 'utf8')).trimEnd().split('\n')
+  const columns = header.split('\t').length
+  check(rows.length === count && rows.every((row) => row.split('\t').length === columns),
+    `${route} should contain ${count} complete cases`)
+}
 requireText('docs/security-considerations.md', [/Configuring RPC enables contract checks/i, /revoke affected sessions/i])
 requireText('docs/libraries/typescript.md', [/A match succeeds immediately/i, /wallet approved the signature/i])
 check(pages.get('pqai.md')?.links.includes(`${origin}/docs/smart-accounts.md#pqai-tests`), 'Missing link to the PQAI test results')

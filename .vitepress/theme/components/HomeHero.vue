@@ -9,8 +9,8 @@ const { isDark } = useData();
 <template>
   <aside class="pqai-notice" aria-label="PQAI update">
     <div class="shell">
-      <p>We’re getting SIWE ready for PQAI.</p>
-      <a href="/pqai">Read the roadmap <span aria-hidden="true">&rarr;</span></a>
+      <p>SIWE and the PQAI transition</p>
+      <a href="/pqai">See what we tested <span aria-hidden="true">&rarr;</span></a>
     </div>
   </aside>
 

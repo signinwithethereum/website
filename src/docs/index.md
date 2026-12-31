@@ -11,14 +11,14 @@ specification reached **Final** status on 5 August 2025.
 
 It works like this. Your server issues a nonce. You assemble a short plain-text
 message naming your domain, the user's address, that nonce and an expiry. The
-user's wallet signs the exact bytes of that message. Your server recovers the
-signer and checks the message against values it controls. If everything matches,
-you have proof that whoever is asking holds the key to that address, and you can
-start a session.
+user's wallet signs the exact bytes of that message. Your server checks the
+message against the values it expects and verifies the signature under the
+account’s signing rules on the expected chain. For a [smart account](/docs/smart-accounts),
+that can mean asking the wallet whether it approves the message. Once those
+checks pass, your server can consume the nonce and start one session.
 
-That is the whole idea. There is no identity provider, no client secret to
-register, no password to store, and nothing to broadcast, because the signature is
-offchain and costs no gas.
+The SIWE message itself is signed offchain. Some wallets separately require
+an onchain approval for each message.
 
 ::: tip Start here
 If you want working code in front of you, go to the
@@ -36,6 +36,7 @@ the page that matters most.
 | [Quickstart](/docs/quickstart/) | A running Next.js app, [frontend](/docs/quickstart/frontend) and [backend](/docs/quickstart/backend). |
 | [Security considerations](/docs/security-considerations) | What the server must control, and the mistakes that undermine it. |
 | [Smart accounts](/docs/smart-accounts) | Verifying signatures from contract accounts, including ones not deployed yet. |
+| [PQAI test results](/docs/pqai-tests) | How the five SIWE libraries handled key changes, wallet approvals and fresh challenges. |
 | [Sessions](/docs/sessions) | What happens after verification succeeds. A signature is not a session. |
 | [Libraries](/docs/libraries/) | Official implementations in TypeScript, Python, Rust, Go and Ruby. |
 | [Integrations](/docs/integrations/) | Discourse and the OIDC provider, for when you would rather not write verification code. |
@@ -44,8 +45,9 @@ the page that matters most.
 
 ## What SIWE does, and does not do
 
-It authenticates. It proves that the party making a request controls a
-particular Ethereum address, at a particular moment, for a particular domain.
+SIWE authenticates an Ethereum account for a particular domain and sign-in
+attempt. The account may have several signers, and a valid proof alone
+may not identify which person approved the message.
 
 It does not authorize. The specification puts "authorization to server resources"
 explicitly out of scope, along with "additional authentication not based on
@@ -56,10 +58,8 @@ building that on the message's `Resources` field is not what the field is for.
 It does not manage sessions. It authenticates one moment; everything after that
 is yours. See [sessions](/docs/sessions).
 
-It does not recover keys. Losing the key means losing the account, in the way that
-a forgotten password does not. The specification says so in its Key Management
-notes, and points at contract accounts as the mitigation. That is real, but it
-is the wallet's job and not the standard's.
+Key recovery depends on the wallet. A smart account may let you replace a
+lost key and keep your address. SIWE itself provides no recovery mechanism.
 
 And it does not hide who you are. A reused address is a persistent public
 identifier, and every site you sign in to sees the same one. The specification

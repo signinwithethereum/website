@@ -36,9 +36,10 @@ configure(
 ```
 
 The RPC connection lets the library ask a smart wallet to verify a signature.
-In [TypeScript 4.2.1](/docs/smart-accounts#versions-reviewed), a matching
+In [TypeScript 4.2.2](/docs/smart-accounts#versions-reviewed), a matching
 ECDSA signature succeeds before that call. If your app requires approval by
-the wallet’s current code, configuring RPC alone won’t enforce it.
+the wallet’s current code, [check for that approval](/docs/security-considerations#signature-verification)
+before creating the session.
 
 This module is imported for its side effect (`import '@/lib/siwe'`) by routes that call `verify()`.
 
@@ -55,9 +56,8 @@ The app has four routes. Together they implement a nonce-based authentication fl
 **`app/api/verify/route.ts`**: the core authentication endpoint. Receives a signed SIWE message, verifies it, and creates a session.
 
 ```typescript
-const siweMessage = new SiweMessage(message)
-
 if (!session.nonce) throw new Error('Missing sign-in challenge')
+const siweMessage = parseSignedSiwe(message)
 const { data } = await siweMessage.verify({
   signature,
   domain: process.env.NEXT_PUBLIC_DOMAIN ?? new URL(request.url).host,
@@ -71,8 +71,11 @@ session.nonce = undefined  // clear the pending nonce in this browser
 await session.save()
 ```
 
-The example adds an explicit check for a missing challenge. In production,
-set the expected domain, URI and chain ID from trusted server configuration.
+The quickstart’s [`parseSignedSiwe` helper](https://github.com/signinwithethereum/siwe-quickstart/blob/4025f33db99f4b0c9da3df7535148e474e8c8e25/lib/signed-siwe.ts)
+checks that parsing and serializing the signed text preserves it exactly.
+In production, set the expected domain,
+URI and chain ID from trusted server configuration. Confirm that the RPC
+endpoint serves the [expected chain](/docs/pqai-tests#cross-chain).
 Use [server-side nonce storage](/docs/sessions#nonce-storage) to prevent two
 concurrent requests from creating sessions with the same challenge.
 

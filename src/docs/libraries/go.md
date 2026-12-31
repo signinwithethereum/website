@@ -331,7 +331,9 @@ With a verifier configured:
 - If the signature carries the [EIP-6492](https://eips.ethereum.org/EIPS/eip-6492) magic suffix, the universal offchain validator bytecode is executed via `eth_call` (no `to` address); this covers both counterfactual (undeployed) wallets and already-deployed wallets.
 - Otherwise the verifier falls back to [EIP-1271](https://eips.ethereum.org/EIPS/eip-1271) `isValidSignature(bytes32,bytes)` against the deployed contract.
 
-The RPC provider's chain ID must match the message's `ChainID`, otherwise `ErrInvalidSignatureChain` is returned.
+On the contract path the built-in verifier returns `ErrInvalidSignatureChain` if the provider's chain ID differs from the message's `ChainID`.
+
+In [Go 1.0.1](https://github.com/signinwithethereum/siwe-go/blob/ceb4eeb7843d72761fb89b7b328fc4bc171d67cc/siwe.go#L428-L449), matching recovery returns immediately with `ContractVerified` false. When it’s true, a wrapped proof may have passed [only after simulated preparation](/docs/pqai-tests#wrapped-proofs). If your policy requires the deployed wallet’s direct approval, check the inner proof at the selected block before issuing a session.
 
 Transport and RPC failures are surfaced as errors. Only genuine EVM reverts (JSON-RPC error code `3`) are treated as "signature not valid", matching EIP-1271's advisory semantics.
 

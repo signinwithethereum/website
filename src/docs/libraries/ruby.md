@@ -321,7 +321,9 @@ With an RPC configured:
 - EOA recovery is attempted first; the RPC is never touched when it succeeds.
 - If recovery fails, the universal offchain validator bytecode is executed via a single `eth_call` (no `to` address), covering both undeployed and already-deployed wallets.
 
-The RPC provider's chain ID must match the message's `chain_id`, otherwise `:invalid_signature_chain_id` is raised; this binding is enforced, never skipped.
+On the smart wallet path, [Ruby 0.3.1](https://github.com/signinwithethereum/siwe-ruby/blob/5f6f927967bed56750cf6b7348105144d4508f04/lib/siwe/message.rb#L176-L221) checks the RPC provider’s chain ID against the message’s `chain_id`. A mismatch raises `:invalid_signature_chain_id`. A matching recovery skips the RPC check. Supply the chain your server expects when verifying the message.
+
+An `:rpc_error` can also occur when the validator reverts. In the [Safe tests](/docs/pqai-tests#safe-approvals), direct ERC-1271 accepted an approved empty proof while Ruby returned this error. Keep the original proof bytes and withhold access until verification succeeds.
 
 ::: info
 This is verification only. EIP-6492 allows a verifier to optionally submit the factory transaction after a successful check to finalize onchain deployment ("side-effectful" verification). This library does not do that; if you need the wallet actually deployed, submit the factory call yourself.

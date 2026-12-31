@@ -630,7 +630,7 @@ export async function POST(request: Request) {
 
 ### EIP-1271 Smart Contract Signatures
 
-In [TypeScript 4.2.1](https://github.com/signinwithethereum/siwe/blob/3829570877743037e08ce5b1663519d18ff67300/packages/siwe/lib/client.ts#L531-L596), `verify()` first tries to recover the signer’s address. A match succeeds immediately. If recovery fails or the addresses differ, `verify()` tries the configured wallet adapter.
+In [TypeScript 4.2.2](https://github.com/signinwithethereum/siwe/blob/e9f6d54b67a15cf7d91800a6f63fba04a6c7b3c5/packages/siwe/lib/client.ts#L621-L645), `verify()` first tries to recover the signer’s address. A match succeeds immediately. If recovery fails or the addresses differ, `verify()` tries the configured wallet adapter.
 
 This example enables that fallback and binds the sign-in to the server’s expected domain, URI, chain and nonce.
 
@@ -656,7 +656,9 @@ const result = await message.verify(
 )
 ```
 
-**A successful result alone doesn’t tell you whether the wallet approved the signature.** Strict mode checks the expected fields. It leaves the recovery order unchanged. If your app requires wallet approval, [enforce that check before starting a session](/docs/security-considerations#signature-verification). See [how the adapters behaved when we changed keys](/docs/smart-accounts#pqai-tests).
+**A successful result alone doesn’t tell you whether the wallet approved the signature.** Strict mode checks the expected fields. It leaves the recovery order unchanged. If your app requires wallet approval, [enforce that check before starting a session](/docs/security-considerations#signature-verification).
+
+Test the exact proof your wallet supplies. In our [Safe 1.5.0 tests](/docs/pqai-tests#safe-approvals), the ethers adapter accepted an empty proof for a digest the Safe had approved. The viem adapter rejected it. Padding the proof to 32 bytes made the Safe itself reject it.
 
 ### Strict Mode
 

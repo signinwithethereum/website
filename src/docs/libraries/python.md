@@ -242,7 +242,7 @@ With a provider configured, the library will:
 - detect [EIP-6492](https://eips.ethereum.org/EIPS/eip-6492) signatures by their magic suffix and validate them via the universal offchain validator bytecode (no deployment required)
 - fall back to [EIP-1271](https://eips.ethereum.org/EIPS/eip-1271) `isValidSignature` for deployed contract wallets (Safe, Argent, etc.)
 
-The provider's chain ID must match the message's `chain_id`, otherwise `ChainIdMismatch` is raised.
+On the contract path, a provider whose chain ID differs from the message’s `chain_id` raises `ChainIdMismatch`. In [Python 5.1.1](https://github.com/signinwithethereum/siwe-py/blob/ed667aa810bd41b8f9aadbefec4d48547437dc75/siwe/siwe.py#L488-L552), matching address recovery skips that provider check and the wallet call. Always supply your expected `chain_id`. If your app requires [current wallet approval](/docs/pqai-tests#native-retirement), enforce that separately.
 
 ::: info
 This is verification only. EIP-6492 allows a verifier to optionally submit the factory transaction after a successful check to finalize onchain deployment ("side-effectful" verification). This library does not do that; if you need the wallet actually deployed, submit the factory call yourself.
