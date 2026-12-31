@@ -16,6 +16,7 @@ permissions:
 jobs:
   deploy:
     name: Deploy API and site to production
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
@@ -26,44 +27,19 @@ jobs:
       API_HOST: ${{ vars.API_HOST }}
       DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
       DOCKER_REGISTRY_USERNAME: ${{ vars.DOCKER_REGISTRY_USERNAME }}
-      KAMAL_REGISTRY_PASSWORD: ${{ secrets.KAMAL_REGISTRY_PASSWORD }}
-      POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
-      ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
 
     steps:
       - name: Check out the pushed revision
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
       - name: Validate deployment configuration
-        env:
-          KAMAL_SSH_PRIVATE_KEY: ${{ secrets.KAMAL_SSH_PRIVATE_KEY }}
-          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
         run: |
-          missing=()
-          for name in \
-            APP_HOST \
-            API_HOST \
-            DEPLOY_HOST \
-            DOCKER_REGISTRY_USERNAME \
-            KAMAL_REGISTRY_PASSWORD \
-            POSTGRES_PASSWORD \
-            DATABASE_URL \
-            RESEND_API_KEY \
-            ADMIN_TOKEN \
-            KAMAL_SSH_PRIVATE_KEY \
-            SSH_KNOWN_HOSTS
-          do
-            if [[ -z "${!name:-}" ]]; then
-              missing+=("$name")
-            fi
-          done
-
-          if (( ${#missing[@]} > 0 )); then
-            printf 'Missing production environment values: %s\n' "${missing[*]}" >&2
-            exit 1
-          fi
+          : "${APP_HOST:?Missing APP_HOST}"
+          : "${API_HOST:?Missing API_HOST}"
+          : "${DEPLOY_HOST:?Missing DEPLOY_HOST}"
+          : "${DOCKER_REGISTRY_USERNAME:?Missing DOCKER_REGISTRY_USERNAME}"
 
       - name: Set up Ruby
         uses: ruby/setup-ruby@95ef2b042f9d7a56d8268cba8559e2842e2ad01b # v1
@@ -81,6 +57,9 @@ jobs:
           KAMAL_SSH_PRIVATE_KEY: ${{ secrets.KAMAL_SSH_PRIVATE_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
         run: |
+          : "${KAMAL_SSH_PRIVATE_KEY:?Missing KAMAL_SSH_PRIVATE_KEY}"
+          : "${SSH_KNOWN_HOSTS:?Missing SSH_KNOWN_HOSTS}"
+          umask 077
           install -m 700 -d ~/.ssh
           printf '%s\n' "$KAMAL_SSH_PRIVATE_KEY" > ~/.ssh/kamal_deploy
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
@@ -94,7 +73,21 @@ jobs:
           chmod 600 ~/.ssh/config
 
       - name: Deploy API
-        run: kamal deploy -c config/deploy.api.yml
+        env:
+          KAMAL_REGISTRY_PASSWORD: ${{ secrets.KAMAL_REGISTRY_PASSWORD }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+        run: |
+          : "${KAMAL_REGISTRY_PASSWORD:?Missing KAMAL_REGISTRY_PASSWORD}"
+          : "${DATABASE_URL:?Missing DATABASE_URL}"
+          : "${RESEND_API_KEY:?Missing RESEND_API_KEY}"
+          : "${ADMIN_TOKEN:?Missing ADMIN_TOKEN}"
+          kamal deploy -c config/deploy.api.yml
 
       - name: Deploy site
-        run: kamal deploy
+        env:
+          KAMAL_REGISTRY_PASSWORD: ${{ secrets.KAMAL_REGISTRY_PASSWORD }}
+        run: |
+          : "${KAMAL_REGISTRY_PASSWORD:?Missing KAMAL_REGISTRY_PASSWORD}"
+          kamal deploy

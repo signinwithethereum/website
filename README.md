@@ -143,6 +143,14 @@ wrote. Both variable, both self-hosted. See [`/brand`](https://siwe.xyz/brand).
 
 Static build → nginx → Kamal, the same shape as the two sites this replaces.
 
+The Deploy workflow runs on `main`. A second maintainer must approve the
+`production` deployment before GitHub starts the job. Review the exact commit
+and its deployment files before approving. The API step receives its database,
+mail and admin credentials. The site step only needs registry and SSH access.
+The database setup password stays out of routine deployments.
+
+For local administration, use the following commands.
+
 ```sh
 cp .env.production.example .env.production   # fill it in; it is gitignored
 cp .kamal/secrets.example .kamal/secrets
