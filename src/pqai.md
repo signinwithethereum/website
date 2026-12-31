@@ -18,7 +18,7 @@ In our [latest local tests](/docs/pqai-tests), all five libraries accepted a fre
 
 - [Most users](#users) can keep signing in as usual. There’s one precaution for people who deliberately keep a public key hidden.
 - [Developers integrating SIWE](#developers) can keep the [ERC-4361](https://eips.ethereum.org/EIPS/eip-4361) version 1 message. Review [what a session unlocks](#whats-at-risk) and test what happens when a wallet retires a key.
-- [Our roadmap](#roadmap) runs through January. One [open question](#open-questions) is when apps should check the chain.
+- [Our roadmap](#roadmap) runs through January. One [open question](#open-questions) is when a key change should end an existing session.
 
 ## What’s at risk? {#whats-at-risk}
 
@@ -66,7 +66,7 @@ When an account requires wallet approval, the app should check the wallet’s cu
 
 We’re also testing the [proposal for off-chain signature checks](https://ethereum-magicians.org/t/30953/1). It asks for approval at both the latest and finalized blocks. For wallets that register each message onchain, [the login can expire while the app waits](/docs/pqai-tests#login-deadline). A fresh nonce means a new approval, so the wait can recur on every login.
 
-The profile is a proposal. [How to handle delegated accounts](#open-questions) is still open, and the library defaults haven’t changed.
+The profile is a proposal. We’re still deciding [when to require wallet approval for delegated accounts](#open-questions). The library defaults haven’t changed.
 
 ### What you can do today
 
@@ -79,7 +79,7 @@ If you build a wallet, give integrators a signed SIWE example they can verify be
 
 ## Our roadmap {#roadmap}
 
-By the end of January 2027, we want developers to know which wallets their integration supports, when to check the chain and how to handle a key change. Here’s the schedule we’re working towards.
+By the end of January 2027, we want developers to know which wallets their integration supports, how fresh their account data needs to be and how to handle a key change. [Ethereum’s roadmap](https://pq.ethereum.org/plan/) covers network changes. There’s no SIWE migration deadline.
 
 **December 2026.** We reproduced the 150 original verification decisions and published [the expanded tests and result tables](/docs/pqai-tests#reproduction). They cover key retirement, wallet approvals, proof formats and session decisions. A [separate timing test](/docs/pqai-tests#expiry) showed how two verifiers could disagree at the approval deadline.
 
@@ -91,6 +91,7 @@ The same tests give us a way to check security reports as AI tools get better at
 
 ## Open questions {#open-questions}
 
-- **How should apps handle delegation while the original key is still active?** Some EIP-7702 wallets rely on that key for sign-in. Requiring ERC-1271 for every delegated account could lock those users out.
-- **Should every sign-in require a chain lookup?** Apps that verify signatures offline would depend on a node. A third-party RPC provider could also see which addresses the app checks.
-- **Will the library defaults change?** That decision depends on the compatibility tests. January is our target for guidance. [Ethereum’s roadmap](https://pq.ethereum.org/plan/) covers network changes. There’s no SIWE migration deadline.
+- **When should SIWE require wallet approval for delegated accounts?** [EIP-7702 delegation](/docs/smart-accounts#eip-7702-delegated-eoas) leaves the original key active. Some wallets rely on that key for sign-in. Requiring ERC-1271 approval for every delegated account could lock those users out.
+- **How fresh must account state be for a sign-in?** Apps need trusted chain state to [detect key retirement](/docs/pqai-tests#native-retirement). Waiting for finality can [outlast the sign-in deadline](/docs/pqai-tests#login-deadline). Asking a third-party node for updates can reveal which addresses the app checks.
+- **Will the library defaults change?** We’ll use the [TypeScript and Go trials](#roadmap) to see which wallets work, how long verification takes and what happens when a node is unavailable.
+- **When should existing sessions lose access after a signing key changes?** In our [Safe test](/docs/pqai-tests#safe-approvals), the wallet still approved the original message after we changed the owner. When is it enough to [recheck that approval](/docs/sessions#revocation), and when should the app ask the user to sign in again?
