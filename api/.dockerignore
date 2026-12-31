@@ -1,0 +1,7 @@
+*
+!Dockerfile
+!package.json
+!pnpm-lock.yaml
+!server.js
+!db.js
+!resend.js

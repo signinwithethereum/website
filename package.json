@@ -12,11 +12,11 @@
     "typecheck": "vue-tsc --noEmit",
     "check:agent-content": "node --experimental-strip-types .vitepress/agent-content.test.ts",
     "og": "pnpm build",
-    "kamal:setup": "set -a && . ./.env.production && set +a && kamal setup",
-    "kamal:deploy": "set -a && . ./.env.production && set +a && kamal deploy",
+    "kamal:setup": "sh scripts/check-deploy.sh && set -a && . ./.env.production && set +a && kamal setup",
+    "kamal:deploy": "sh scripts/check-deploy.sh && set -a && . ./.env.production && set +a && kamal deploy",
     "kamal:logs": "set -a && . ./.env.production && set +a && kamal app logs -f",
-    "kamal:api:setup": "set -a && . ./.env.production && set +a && kamal setup -c config/deploy.api.yml",
-    "kamal:api:deploy": "set -a && . ./.env.production && set +a && kamal deploy -c config/deploy.api.yml",
+    "kamal:api:setup": "sh scripts/check-deploy.sh && set -a && . ./.env.production && set +a && kamal setup -c config/deploy.api.yml",
+    "kamal:api:deploy": "sh scripts/check-deploy.sh && set -a && . ./.env.production && set +a && kamal deploy -c config/deploy.api.yml",
     "kamal:api:logs": "set -a && . ./.env.production && set +a && kamal app logs -f -c config/deploy.api.yml"
   },
   "devDependencies": {
