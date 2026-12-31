@@ -31,7 +31,6 @@ builder:
   dockerfile: api/Dockerfile
   # Set KAMAL_REMOTE_BUILDER (e.g. ssh://root@$DEPLOY_HOST) to build on the
   # server instead of this machine — handy without a local Docker daemon.
-  # CI leaves it unset and builds on the runner.
 <% if ENV["KAMAL_REMOTE_BUILDER"].to_s != "" %>
   remote: <%= ENV["KAMAL_REMOTE_BUILDER"] %>
 <% end %>

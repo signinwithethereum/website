@@ -143,20 +143,39 @@ wrote. Both variable, both self-hosted. See [`/brand`](https://siwe.xyz/brand).
 
 Static build → nginx → Kamal, the same shape as the two sites this replaces.
 
-The Deploy workflow runs on `main`. A second maintainer must approve the
-`production` deployment before GitHub starts the job. Review the exact commit
-and its deployment files before approving. The API step receives its database,
-mail and admin credentials. The site step only needs registry and SSH access.
-The database setup password stays out of routine deployments.
+Only operators with production SSH access and the local credentials can deploy.
+GitHub Actions is disabled. A merge to `main` does not publish the site.
+Review the changes since the live revision before running any repository code
+on a workstation with production access. Check the package scripts, Kamal
+configuration, hooks and Dockerfiles in particular.
 
-For local administration, use the following commands.
+On a new operator workstation, create the two ignored files once. Supply the
+values from the operator's secret store. Keep private SSH keys outside the
+checkout and verify the host key independently.
 
 ```sh
 cp .env.production.example .env.production   # fill it in; it is gitignored
 cp .kamal/secrets.example .kamal/secrets
+chmod 600 .env.production .kamal/secrets
+```
 
-pnpm kamal:setup     # first time
-pnpm kamal:deploy
+For a release, use a clean checkout of `main` at the reviewed revision. The
+setup and deploy commands check that it matches `origin/main` before loading
+the environment. Run only the command for the service that changed.
+
+```sh
+pnpm kamal:deploy       # static site and documentation
+pnpm kamal:api:deploy   # contact and newsletter API
+```
+
+Check the affected service after a release. Compare the deployed version
+with `git rev-parse HEAD`. Use `setup` only for first-time provisioning.
+
+```sh
+(set -a && . ./.env.production && set +a && kamal app version)
+(set -a && . ./.env.production && set +a && kamal app version -c config/deploy.api.yml)
+curl -fsS https://siwe.xyz/ -o /dev/null
+curl -fsS https://api.siwe.xyz/healthz
 pnpm kamal:logs
 ```
 
